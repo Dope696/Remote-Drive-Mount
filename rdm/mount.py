@@ -235,7 +235,7 @@ def start_mount(
     remote = f"{section}:"
     if profile.remote_path:
         remote += profile.remote_path
-    drive = f"{profile.drive_letter}:/"
+    drive = f"{profile.drive_letter}:"
 
     cmd = [
         rclone_path,
