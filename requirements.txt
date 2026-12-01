@@ -1,0 +1,5 @@
+# Remote Drive Mounter has no external Python package dependencies.
+#
+# System requirements (install separately):
+#   - rclone:  https://rclone.org/install/
+#   - WinFsp:  https://winfsp.dev/install/
