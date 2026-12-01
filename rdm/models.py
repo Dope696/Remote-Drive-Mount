@@ -20,6 +20,7 @@ class Profile:
     key_file: str = ""
     remote_path: str = ""
     drive_letter: str = "Z"
+    auto_mount: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)

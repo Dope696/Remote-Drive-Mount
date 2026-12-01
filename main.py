@@ -3,6 +3,10 @@
 
 Mount SFTP/FTP connections as Windows drive letters.
 Requires rclone (https://rclone.org) and WinFsp (https://winfsp.dev).
+
+Usage:
+    RemoteDriveMounter.exe              # Launch GUI
+    RemoteDriveMounter.exe --daemon     # Run as background daemon (auto-mount)
 """
 
 import logging
@@ -25,8 +29,23 @@ def _setup_logging():
 def main():
     _setup_logging()
     logger = logging.getLogger(__name__)
-    logger.info("Starting Remote Drive Mounter")
 
+    if "--daemon" in sys.argv:
+        logger.info("Starting Remote Drive Mounter in daemon mode")
+        try:
+            from rdm.daemon import Daemon, is_daemon_running
+
+            if is_daemon_running():
+                logger.info("Daemon already running, exiting")
+                return
+
+            daemon = Daemon()
+            daemon.run()
+        except Exception:
+            logger.exception("Fatal error in daemon")
+        return
+
+    logger.info("Starting Remote Drive Mounter GUI")
     try:
         from rdm.app import Application
 

@@ -16,6 +16,9 @@ Powered by [rclone](https://rclone.org) and [WinFsp](https://winfsp.dev).
 - **No Python dependencies** — runs on the standard library alone
 - **Auto-reconnect detection** — monitors mount health and reports disconnections
 - **Bundled binaries** — rclone and WinFsp installer are embedded in the standalone `.exe`
+- **Background daemon** — keep mounts alive after closing the GUI
+- **Auto-start on boot** — optionally launch the daemon when Windows starts
+- **Auto-mount profiles** — flag profiles to mount automatically when the daemon starts
 
 ## Prerequisites
 
@@ -84,17 +87,42 @@ No Python installation needed on the target machine.
 
 ## Usage
 
+### GUI mode
+
 1. **Launch** the application.
 2. Click **+ New** to create a connection profile:
    - Choose a protocol (SFTP or FTP)
    - Enter host, port, username, and password (or SSH key file for SFTP)
    - Optionally specify a remote path (e.g. `/home/user/documents`)
    - Pick a drive letter
+   - Check **Auto-mount on startup (daemon)** if you want this profile to mount automatically
 3. Click **Test Connection** to verify the server is reachable.
 4. Click **OK** to save the profile.
 5. Select the profile in the list and click **Mount**.
 6. The remote filesystem now appears as a drive in Windows Explorer.
 7. Click **Unmount** when done.
+
+### Background daemon
+
+When you close the GUI with active mounts, you have three options:
+- **Yes** — Keep mounts running in a background daemon, exit the GUI only
+- **No** — Unmount everything and exit
+- **Cancel** — Stay in the GUI
+
+You can also run the daemon directly:
+
+```
+RemoteDriveMounter.exe --daemon
+```
+
+The daemon will:
+- Mount all profiles flagged with **Auto-mount on startup**
+- Monitor mounts and automatically restart them if they disconnect (after a 10s delay)
+- Run silently in the background (no window)
+
+### Auto-start on boot
+
+Enable **File > Start with Windows (daemon)** in the GUI. This registers the daemon in the Windows registry (`HKCU\Software\Microsoft\Windows\Current\Run`) so it launches automatically on boot.
 
 ## Configuration
 
@@ -110,11 +138,17 @@ Application logs are written to:
 %APPDATA%\RemoteDriveMounter\rdm.log
 ```
 
+Daemon PID file:
+
+```
+%APPDATA%\RemoteDriveMounter\daemon.pid
+```
+
 ## Project Structure
 
 ```
 remote-drive-mount/
-├── main.py              # Entry point
+├── main.py              # Entry point (GUI or --daemon mode)
 ├── build.py             # Build script (downloads rclone + WinFsp, runs PyInstaller)
 ├── setup.py             # pip packaging
 ├── requirements.txt    # (no Python deps)
@@ -123,6 +157,8 @@ remote-drive-mount/
 │   ├── models.py        # Profile data model
 │   ├── config.py        # Profile persistence (JSON)
 │   ├── mount.py         # rclone wrapper (config, test, mount, bundled binary support)
+│   ├── daemon.py        # Background daemon (auto-mount, auto-restart)
+│   ├── startup.py       # Windows auto-start registration (registry)
 │   └── app.py           # Tkinter GUI
 ├── bin/                 # Downloaded by build.py (gitignored)
 │   ├── rclone.exe
@@ -142,6 +178,15 @@ remote-drive-mount/
 6. WinFsp exposes it to Windows as a network drive with the chosen drive letter.
 7. All file operations (read, write, list, etc.) are proxied through rclone to the remote server.
 
+### Daemon mode
+
+When launched with `--daemon`, the app runs headless:
+- It reads all profiles flagged with `auto_mount` from `profiles.json`
+- Mounts each one using rclone in the background
+- Checks every 15 seconds if mounts are still alive
+- If a mount process dies, it waits 10 seconds and restarts it automatically
+- A PID file prevents duplicate daemon instances
+
 When bundled as a standalone `.exe`:
 - `rclone.exe` is extracted from the PyInstaller archive to a temp directory at startup.
 - The WinFsp MSI installer is also bundled; if WinFsp is not detected, the app offers to install it with admin elevation.
@@ -156,6 +201,8 @@ When bundled as a standalone `.exe`:
 | Drive doesn't appear in Explorer | Restart Explorer (`taskkill /f /im explorer.exe && start explorer.exe`) |
 | Slow performance | `--vfs-cache-mode full` is already enabled; check your network latency |
 | Files are read-only | Ensure your user has write permissions on the remote server |
+| Daemon not starting on boot | Check registry: `HKCU\Software\Microsoft\Windows\Current\Run\RemoteDriveMounter` |
+| Multiple daemon instances | The PID file prevents this; delete `%APPDATA%\RemoteDriveMounter\daemon.pid` if stuck |
 
 ## License
 

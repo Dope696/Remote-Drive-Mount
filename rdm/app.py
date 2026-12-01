@@ -2,6 +2,8 @@
 
 import logging
 import os
+import subprocess
+import sys
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -20,6 +22,7 @@ from .mount import (
     start_mount_and_check,
     test_connection,
 )
+from .startup import disable_auto_start, enable_auto_start, is_auto_start_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -122,6 +125,14 @@ class ProfileDialog(tk.Toplevel):
         ).grid(row=row, column=1, pady=4, padx=4)
         row += 1
 
+        self.auto_mount_var = tk.BooleanVar()
+        ttk.Checkbutton(
+            main,
+            text="Auto-mount on startup (daemon)",
+            variable=self.auto_mount_var,
+        ).grid(row=row, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        row += 1
+
         btn_frame = ttk.Frame(main)
         btn_frame.grid(row=row, column=0, columnspan=2, pady=(12, 0))
         self.test_btn = ttk.Button(btn_frame, text="Test Connection", command=self._on_test)
@@ -142,6 +153,7 @@ class ProfileDialog(tk.Toplevel):
         self.key_var.set(self.profile.key_file)
         self.remote_path_var.set(self.profile.remote_path)
         self.drive_var.set(self.profile.drive_letter or "Z")
+        self.auto_mount_var.set(self.profile.auto_mount)
 
     def _on_protocol_change(self, *args):
         proto = self.protocol_var.get()
@@ -222,6 +234,7 @@ class ProfileDialog(tk.Toplevel):
             key_file=self.key_var.get().strip(),
             remote_path=self.remote_path_var.get().strip(),
             drive_letter=self.drive_var.get().strip() or "Z",
+            auto_mount=self.auto_mount_var.get(),
         )
 
     def _on_ok(self):
@@ -281,11 +294,20 @@ class Application:
         file_menu = tk.Menu(menubar, tearoff=0)
         file_menu.add_command(label="New Profile", command=self._on_new, accelerator="Ctrl+N")
         file_menu.add_separator()
+        self._auto_start_var = tk.BooleanVar(value=is_auto_start_enabled())
+        file_menu.add_checkbutton(
+            label="Start with Windows (daemon)",
+            variable=self._auto_start_var,
+            command=self._on_toggle_auto_start,
+        )
+        file_menu.add_separator()
         file_menu.add_command(label="Exit", command=self._on_close)
         menubar.add_cascade(label="File", menu=file_menu)
 
         help_menu = tk.Menu(menubar, tearoff=0)
         help_menu.add_command(label="Check Dependencies", command=self._check_dependencies)
+        help_menu.add_separator()
+        help_menu.add_command(label="Daemon Status", command=self._on_daemon_status)
         help_menu.add_separator()
         help_menu.add_command(label="About", command=self._on_about)
         menubar.add_cascade(label="Help", menu=help_menu)
@@ -406,6 +428,22 @@ class Application:
             if p.name == name:
                 return p
         return None
+
+    def _on_toggle_auto_start(self):
+        if self._auto_start_var.get():
+            success, msg = enable_auto_start()
+            if success:
+                self.status_var.set("Auto-start enabled - daemon will start on boot")
+            else:
+                messagebox.showerror("Error", msg, parent=self.root)
+                self._auto_start_var.set(False)
+        else:
+            success, msg = disable_auto_start()
+            if success:
+                self.status_var.set("Auto-start disabled")
+            else:
+                messagebox.showerror("Error", msg, parent=self.root)
+                self._auto_start_var.set(True)
 
     def _on_new(self):
         dialog = ProfileDialog(self.root, profile=None, rclone_path=self.rclone_path)
@@ -564,6 +602,19 @@ class Application:
         if changed:
             self._refresh_list()
 
+    def _on_daemon_status(self):
+        from .daemon import is_daemon_running
+        running = is_daemon_running()
+        auto = is_auto_start_enabled()
+        auto_count = sum(1 for p in self.profiles if p.auto_mount)
+        messagebox.showinfo(
+            "Daemon Status",
+            f"Background daemon: {'Running' if running else 'Not running'}\n"
+            f"Auto-start on boot: {'Enabled' if auto else 'Disabled'}\n"
+            f"Profiles flagged auto-mount: {auto_count}",
+            parent=self.root,
+        )
+
     def _on_about(self):
         messagebox.showinfo(
             "About",
@@ -577,15 +628,51 @@ class Application:
     def _on_close(self):
         active = [n for n, m in self.mounts.items() if m.is_alive()]
         if active:
-            if messagebox.askyesno(
+            choice = messagebox.askyesnocancel(
                 "Confirm Exit",
-                f"{len(active)} mount(s) are active.\nUnmount all and exit?",
+                f"{len(active)} mount(s) are active.\n\n"
+                "Yes  - Keep mounts running in background daemon, exit GUI\n"
+                "No   - Unmount all and exit\n"
+                "Cancel - Stay in GUI",
                 parent=self.root,
-            ):
+            )
+            if choice is None:
+                return
+            if choice:
+                self._spawn_daemon_and_exit()
+            else:
                 for mount_info in list(self.mounts.values()):
                     mount_info.terminate()
                 self.mounts.clear()
-            else:
-                return
+                self.root.destroy()
+        else:
+            self.root.destroy()
 
+    def _spawn_daemon_and_exit(self):
+        """Launch the daemon in the background so mounts survive GUI exit."""
+        try:
+            exe = sys.executable if getattr(sys, "frozen", False) else sys.argv[0]
+            if getattr(sys, "frozen", False):
+                subprocess.Popen(
+                    [exe, "--daemon"],
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            else:
+                subprocess.Popen(
+                    [sys.executable, exe, "--daemon"],
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            self.status_var.set("Daemon launched - mounts continue in background")
+        except Exception as e:
+            logger.error("Failed to spawn daemon: %s", e)
+            messagebox.showerror(
+                "Error", f"Could not start background daemon:\n{e}", parent=self.root
+            )
+            return
         self.root.destroy()
