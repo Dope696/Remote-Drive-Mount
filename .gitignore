@@ -25,6 +25,11 @@ Thumbs.db
 Desktop.ini
 .DS_Store
 
+# PyInstaller
+build/
+dist/
+*.spec
+
 # Runtime temp files
 *.conf
 *.log

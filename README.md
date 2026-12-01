@@ -71,6 +71,8 @@ pyinstaller --noconsole --onefile --name "RemoteDriveMounter" main.py
 
 The executable will be in `dist/RemoteDriveMounter.exe`.
 
+> The `.exe` is a single standalone file (~9 MB) with the Python runtime and tkinter embedded. No Python installation is needed on the target machine — only rclone and WinFsp.
+
 ## Usage
 
 1. **Launch** the application.
