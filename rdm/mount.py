@@ -1,8 +1,11 @@
 """Rclone wrapper - generates configs, starts mounts, tests connections."""
 
+import ctypes
+import logging
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -10,7 +13,36 @@ from typing import Optional, Tuple
 
 from .models import Profile, PROTOCOL_SFTP
 
+logger = logging.getLogger(__name__)
+
 _CREATION_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def _bundled_path(filename: str) -> Optional[str]:
+    """Return the path to a file bundled by PyInstaller or located in bin/.
+
+    Checks (in order):
+      1. PyInstaller temp dir (sys._MEIPASS) when frozen
+      2. bin/ directory next to the package source
+      3. bin/ directory next to the executable/script
+    """
+    candidates = []
+
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(Path(meipass) / filename)
+
+    package_dir = Path(__file__).resolve().parent.parent
+    candidates.append(package_dir / "bin" / filename)
+
+    candidates.append(Path(sys.argv[0]).resolve().parent / "bin" / filename)
+
+    for c in candidates:
+        if c.is_file():
+            logger.debug("Found bundled file: %s", c)
+            return str(c)
+
+    return None
 
 
 class MountInfo:
@@ -71,7 +103,10 @@ class MountInfo:
 
 
 def find_rclone() -> Optional[str]:
-    """Locate the rclone executable on the system PATH."""
+    """Locate the rclone executable: bundled first, then system PATH."""
+    bundled = _bundled_path("rclone.exe")
+    if bundled:
+        return bundled
     return shutil.which("rclone")
 
 
@@ -82,6 +117,37 @@ def check_winfsp() -> bool:
         if base and (Path(base) / "WinFsp").exists():
             return True
     return False
+
+
+def get_winfsp_installer_path() -> Optional[str]:
+    """Return the path to the bundled WinFsp MSI installer, if available."""
+    for name in ("winfsp-installer.msi",):
+        path = _bundled_path(name)
+        if path:
+            return path
+    return None
+
+
+def install_winfsp(installer_path: str) -> Tuple[bool, str]:
+    """Launch the WinFsp MSI installer with admin elevation.
+
+    Returns (success, message).
+    """
+    try:
+        SW_SHOWNORMAL = 1
+        result = ctypes.windll.shell32.ShellExecuteW(
+            None,
+            "runas",
+            "msiexec.exe",
+            f'/i "{installer_path}" /passive',
+            None,
+            SW_SHOWNORMAL,
+        )
+        if result <= 32:
+            return False, f"Installer failed (error code {result})."
+        return True, "WinFsp installer launched. Please wait for it to complete."
+    except Exception as e:
+        return False, str(e)
 
 
 def _safe_section_name(name: str) -> str:

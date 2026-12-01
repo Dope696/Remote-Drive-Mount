@@ -15,20 +15,22 @@ Powered by [rclone](https://rclone.org) and [WinFsp](https://winfsp.dev).
 - **SSH key authentication** — use private key files for SFTP connections
 - **No Python dependencies** — runs on the standard library alone
 - **Auto-reconnect detection** — monitors mount health and reports disconnections
+- **Bundled binaries** — rclone and WinFsp installer are embedded in the standalone `.exe`
 
 ## Prerequisites
 
-Two external tools must be installed and available on your system `PATH`:
+### When running from source
 
-### 1. rclone
+Two external tools must be installed:
 
-Download and install from **https://rclone.org/install/**
-
-### 2. WinFsp
-
-Download and install from **https://winfsp.dev/install/**
+1. **rclone** — https://rclone.org/install/
+2. **WinFsp** — https://winfsp.dev/install/
 
 > WinFsp provides the FUSE-like layer that lets rclone create virtual drives on Windows.
+
+### When running the standalone `.exe`
+
+**No dependencies needed.** rclone is bundled inside the executable. If WinFsp is not installed, the app will offer to install it from the bundled installer (requires admin privileges).
 
 ## Quick Start
 
@@ -40,7 +42,15 @@ python main.py
 
 ## Installation
 
-### Option A — Install as a package
+### Option A — Run from source
+
+```bash
+git clone https://github.com/yourusername/remote-drive-mount.git
+cd remote-drive-mount
+python main.py
+```
+
+### Option B — Install as a package
 
 ```bash
 git clone https://github.com/yourusername/remote-drive-mount.git
@@ -54,24 +64,23 @@ Then launch from anywhere:
 remote-drive-mount
 ```
 
-### Option B — Run directly
-
-```bash
-git clone https://github.com/yourusername/remote-drive-mount.git
-cd remote-drive-mount
-python main.py
-```
-
-### Option C — Build a standalone executable
+### Option C — Build a standalone executable (recommended)
 
 ```bash
 pip install pyinstaller
-pyinstaller --noconsole --onefile --name "RemoteDriveMounter" main.py
+python build.py
 ```
 
-The executable will be in `dist/RemoteDriveMounter.exe`.
+The build script will:
+1. Download **rclone.exe** and the **WinFsp installer** into `bin/`
+2. Bundle everything into a single `dist/RemoteDriveMounter.exe`
 
-> The `.exe` is a single standalone file (~9 MB) with the Python runtime and tkinter embedded. No Python installation is needed on the target machine — only rclone and WinFsp.
+The resulting `.exe` is fully self-contained:
+- Python runtime + tkinter embedded
+- rclone.exe embedded (extracted to temp at runtime)
+- WinFsp installer embedded (offered on first run if WinFsp is missing)
+
+No Python installation needed on the target machine.
 
 ## Usage
 
@@ -106,14 +115,18 @@ Application logs are written to:
 ```
 remote-drive-mount/
 ├── main.py              # Entry point
-├── setup.py             # Packaging
+├── build.py             # Build script (downloads rclone + WinFsp, runs PyInstaller)
+├── setup.py             # pip packaging
 ├── requirements.txt    # (no Python deps)
 ├── rdm/
 │   ├── __init__.py      # Package metadata
 │   ├── models.py        # Profile data model
 │   ├── config.py        # Profile persistence (JSON)
-│   ├── mount.py         # rclone wrapper (config, test, mount)
+│   ├── mount.py         # rclone wrapper (config, test, mount, bundled binary support)
 │   └── app.py           # Tkinter GUI
+├── bin/                 # Downloaded by build.py (gitignored)
+│   ├── rclone.exe
+│   └── winfsp-installer.msi
 ├── LICENSE
 ├── README.md
 └── .gitignore
@@ -129,15 +142,19 @@ remote-drive-mount/
 6. WinFsp exposes it to Windows as a network drive with the chosen drive letter.
 7. All file operations (read, write, list, etc.) are proxied through rclone to the remote server.
 
+When bundled as a standalone `.exe`:
+- `rclone.exe` is extracted from the PyInstaller archive to a temp directory at startup.
+- The WinFsp MSI installer is also bundled; if WinFsp is not detected, the app offers to install it with admin elevation.
+
 ## Troubleshooting
 
 | Problem | Solution |
 |---|---|
-| "rclone not found" | Install rclone and ensure it's on your PATH |
-| "WinFsp not found" | Install WinFsp from https://winfsp.dev |
+| "rclone not found" | Run `build.py` to create the standalone exe, or install rclone separately |
+| "WinFsp not found" | Use the bundled installer (offered automatically), or install from https://winfsp.dev |
 | Mount fails immediately | Check credentials, host, port, and that the drive letter is free |
 | Drive doesn't appear in Explorer | Restart Explorer (`taskkill /f /im explorer.exe && start explorer.exe`) |
-| Slow performance | Try `--vfs-cache-mode full` is already enabled; check your network latency |
+| Slow performance | `--vfs-cache-mode full` is already enabled; check your network latency |
 | Files are read-only | Ensure your user has write permissions on the remote server |
 
 ## License

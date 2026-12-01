@@ -15,6 +15,8 @@ from .mount import (
     check_winfsp,
     find_rclone,
     generate_config,
+    get_winfsp_installer_path,
+    install_winfsp,
     start_mount_and_check,
     test_connection,
 )
@@ -349,8 +351,28 @@ class Application:
         messages = []
         if not self.rclone_path:
             messages.append("rclone not found - install from https://rclone.org/install/")
+
         if not check_winfsp():
-            messages.append("WinFsp not found - install from https://winfsp.dev/install/")
+            installer = get_winfsp_installer_path()
+            if installer:
+                if messagebox.askyesno(
+                    "WinFsp Required",
+                    "WinFsp is not installed but a bundled installer is available.\n\n"
+                    "Install WinFsp now? (requires admin privileges)",
+                    parent=self.root,
+                ):
+                    success, msg = install_winfsp(installer)
+                    if success:
+                        self.status_var.set(msg)
+                        messagebox.showinfo(
+                            "WinFsp",
+                            msg + "\n\nPlease restart Remote Drive Mounter after installation completes.",
+                            parent=self.root,
+                        )
+                    else:
+                        messagebox.showerror("Install Failed", msg, parent=self.root)
+            else:
+                messages.append("WinFsp not found - install from https://winfsp.dev/install/")
 
         if messages:
             msg = "\n\n".join(messages) + "\n\nMounting will not work without these."
